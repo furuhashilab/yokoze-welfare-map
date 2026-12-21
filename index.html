@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>横瀬の流域と福祉施設 | YOKOZE Atlas 2026</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; font-family: "Hiragino Sans", "Noto Sans JP", sans-serif; }
+  #map { position: absolute; inset: 0; }
+  .panel {
+    position: absolute; top: 10px; left: 10px; z-index: 1; max-width: 260px;
+    background: rgba(255,255,255,.95); border-radius: 10px; padding: 12px 14px;
+    box-shadow: 0 2px 8px rgba(0,0,0,.2); font-size: 13px; line-height: 1.5;
+  }
+  .panel h1 { font-size: 15px; margin: 0 0 4px; }
+  .panel p { margin: 0 0 8px; color: #555; font-size: 12px; }
+  .panel h2 { font-size: 12px; margin: 10px 0 4px; color: #333; }
+  .panel label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  .dot { width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid #fff; box-shadow: 0 0 0 1px #888; }
+  .sw { width: 14px; height: 10px; border-radius: 2px; }
+  .count { margin-left: auto; color: #888; font-size: 11px; }
+  #toggle { display: none; }
+  @media (max-width: 600px) {
+    .panel { max-width: calc(100% - 48px); font-size: 12px; }
+    .panel.closed .body { display: none; }
+    #toggle { display: inline; float: right; border: 0; background: none; font-size: 13px; color: #06c; }
+  }
+  .maplibregl-popup-content { font-size: 12px; line-height: 1.5; }
+  .maplibregl-popup-content b { font-size: 13px; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="panel" id="panel">
+  <button id="toggle" onclick="panel.classList.toggle('closed')">開閉</button>
+  <h1>横瀬の流域と福祉施設</h1>
+  <div class="body">
+    <p>横瀬町と、横瀬川が流れ込む秩父市にある福祉施設を、浸水・土砂災害の想定区域と重ねた地図です。</p>
+    <h2>福祉施設の区分</h2>
+    <div id="legend"></div>
+    <h2>災害リスク</h2>
+    <label><input type="checkbox" id="flood" checked><span class="sw" style="background:#f4a6c0"></span>洪水浸水想定区域（想定最大規模）</label>
+    <label><input type="checkbox" id="debris"><span class="sw" style="background:#e8c34a"></span>土砂災害警戒区域（土石流）</label>
+    <label><input type="checkbox" id="slope"><span class="sw" style="background:#e89a4a"></span>土砂災害警戒区域（急傾斜地）</label>
+  </div>
+</div>
+<script>
+const CATS = [
+  ["高齢者", "#d94f3d"],
+  ["子ども", "#2f8fd8"],
+  ["障がい者", "#8a5cc2"],
+  ["その他・介護保険等", "#3a9e6a"],
+];
+const hazard = (id, path, visible) => ({
+  id, type: "raster", source: id,
+  paint: { "raster-opacity": 0.6 },
+  layout: { visibility: visible ? "visible" : "none" },
+});
+const map = new maplibregl.Map({
+  container: "map",
+  center: [139.104, 35.99],
+  zoom: 12.5,
+  hash: true,
+  style: {
+    version: 8,
+    glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
+    sources: {
+      pale: { type: "raster", tiles: ["https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png"], tileSize: 256, maxzoom: 18,
+        attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>' },
+      flood: { type: "raster", tiles: ["https://disaportaldata.gsi.go.jp/raster/01_flood_l2_shinsuishin_data/{z}/{x}/{y}.png"], tileSize: 256, maxzoom: 17,
+        attribution: '<a href="https://disaportal.gsi.go.jp/hazardmap/copyright/opendata.html">ハザードマップポータルサイト</a>' },
+      debris: { type: "raster", tiles: ["https://disaportaldata.gsi.go.jp/raster/05_dosekiryukeikaikuiki/{z}/{x}/{y}.png"], tileSize: 256, maxzoom: 17 },
+      slope: { type: "raster", tiles: ["https://disaportaldata.gsi.go.jp/raster/05_kyukeishakeikaikuiki/{z}/{x}/{y}.png"], tileSize: 256, maxzoom: 17 },
+      facilities: { type: "geojson", data: "data/yokoze_welfare_facilities.geojson",
+        attribution: "「国土数値情報（福祉施設データ）」（国土交通省）を加工して作成" },
+    },
+    layers: [
+      { id: "pale", type: "raster", source: "pale" },
+      hazard("flood", "", true),
+      hazard("debris", "", false),
+      hazard("slope", "", false),
+      {
+        id: "facilities", type: "circle", source: "facilities",
+        paint: {
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 3, 15, 7],
+          "circle-color": ["match", ["get", "区分"], ...CATS.flat(), "#999"],
+          "circle-stroke-color": "#fff",
+          "circle-stroke-width": 1.5,
+          "circle-opacity": ["case", ["==", ["get", "市町村"], "横瀬町"], 1, 0.75],
+        },
+      },
+    ],
+  },
+});
+map.addControl(new maplibregl.NavigationControl(), "top-right");
+map.addControl(new maplibregl.ScaleControl(), "bottom-left");
+
+// 凡例とフィルタ
+const on = new Set(CATS.map(c => c[0]));
+const applyFilter = () => map.setFilter("facilities", ["in", ["get", "区分"], ["literal", [...on]]]);
+fetch("data/yokoze_welfare_facilities.geojson").then(r => r.json()).then(d => {
+  const n = {};
+  d.features.forEach(f => n[f.properties["区分"]] = (n[f.properties["区分"]] || 0) + 1);
+  document.getElementById("legend").innerHTML = CATS.map(([k, c]) =>
+    `<label><input type="checkbox" data-k="${k}" checked><span class="dot" style="background:${c}"></span>${k}<span class="count">${n[k] || 0}</span></label>`
+  ).join("");
+  document.querySelectorAll("#legend input").forEach(el => el.onchange = () => {
+    el.checked ? on.add(el.dataset.k) : on.delete(el.dataset.k);
+    applyFilter();
+  });
+});
+["flood", "debris", "slope"].forEach(id => {
+  document.getElementById(id).onchange = e =>
+    map.setLayoutProperty(id, "visibility", e.target.checked ? "visible" : "none");
+});
+
+// ポップアップ
+map.on("click", "facilities", e => {
+  const p = e.features[0].properties;
+  new maplibregl.Popup({ maxWidth: "260px" })
+    .setLngLat(e.features[0].geometry.coordinates)
+    .setHTML(`<b>${p["名称"]}</b><br>${p["中分類"]}（${p["大分類"]}）<br>${p["市町村"]} ${p["所在地"]}<br><span style="color:#888">管理者: ${p["管理者"]}</span>`)
+    .addTo(map);
+});
+map.on("mouseenter", "facilities", () => map.getCanvas().style.cursor = "pointer");
+map.on("mouseleave", "facilities", () => map.getCanvas().style.cursor = "");
+</script>
+</body>
+</html>
